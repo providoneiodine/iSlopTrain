@@ -150,6 +150,29 @@
 
     T.norm = (s) => String(s || '').toLowerCase().replace(/\[.*?\]|\(.*?\)/g, '').replace(/[^a-z0-9]/g, '');
 
+    // a track's name as words, without the year or filler words sources disagree on ("at", "de")
+    const FILLER = new Set(['at', 'the', 'of', 'de', 'du', 'des', 'di', 'del']);
+    const YEAR = /^(19|20)\d\d$/;
+    const trackWords = (m) => String((m && m.track) || '').toLowerCase().split(/[^a-z0-9]+/)
+      .filter((w) => w && !FILLER.has(w) && !YEAR.test(w)).join(' ');
+    // the layout's year (iRacing's "lagunaseca 2026", Garage 61's "(2026)"), or '' when none is given
+    const trackYear = (m) => {
+      const y = /\b(?:19|20)\d\d\b/.exec(((m && m.track) || '') + ' ' + ((m && m.trackId) || ''));
+      return y ? y[0] : '';
+    };
+    /** Same circuit and layout: the same name and year, or (with no name to go on) the same lap length within 3 %. */
+    T.sameTrack = function (a, b) {
+      if (a === b) return true;
+      const ma = a.meta || {}, mb = b.meta || {};
+      const na = trackWords(ma), nb = trackWords(mb), ya = trackYear(ma), yb = trackYear(mb);
+      const la = a.trackLen || 0, lb = b.trackLen || 0;
+      const lenOk = !(la && lb) || Math.abs(la - lb) / Math.max(la, lb) < 0.03;
+      // an .ibt always names the version, so "no year" there means the older layout; elsewhere it's just unknown
+      const known = (s, y) => !!y || /\.ibt$/.test(s.format || '');
+      if (known(a, ya) && known(b, yb) && ya !== yb) return false;
+      return na && nb ? na === nb && lenOk : lenOk;
+    };
+
     /** Map column / channel names to canonical channels: { canonical: index }. Earlier aliases win. */
     T.match = function (names) {
       const normed = names.map(T.norm);

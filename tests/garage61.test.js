@@ -156,3 +156,26 @@ test('a Garage 61 lap cut on the samples either side of the line has the same la
   assert.ok(Math.abs(s.laps[0].time - L / v) < 0.002, 'lap time ' + s.laps[0].time + ' vs ' + L / v);
   assert.ok(Math.abs(s.laps[0].len - L) < 0.5);
 });
+
+test('a Garage 61 lap of an updated layout lands on the same track as the .ibt from there', () => {
+  const T = IST.Telemetry.lib();
+  const rows = Array.from({ length: 50 }, (_, i) => [50, (0.1 + i / 100).toFixed(3), (36.586 + i * 1e-4).toFixed(6), -121.756].join(','));
+  const csv = 'Speed,LapDistPct,Lat,Lon\n' + rows.join('\n');
+  const g61 = T.process('Garage 61 - Sam Driver - Car - WeatherTech Raceway at Laguna Seca (2026) - 01.19.400 - X.csv', new TextEncoder().encode(csv).buffer, {});
+  const len = 3556;
+  // an .ibt keeps the year only in iRacing's own name for the layout
+  const ibt = (id) => ({ format: 'iRacing .ibt', meta: { track: 'WeatherTech Raceway Laguna Seca', trackId: id }, trackLen: len });
+  const lap = { meta: g61.meta, trackLen: len };
+  assert.ok(T.sameTrack(ibt('lagunaseca 2026'), lap));
+  assert.ok(!T.sameTrack(ibt('lagunaseca 2024'), lap), 'another version of the layout is another track');
+  assert.ok(!T.sameTrack(ibt('lagunaseca'), lap), 'an .ibt with no year is the older layout');
+  assert.ok(!T.sameTrack(ibt('lagunaseca'), ibt('lagunaseca 2026')));
+  // a lap that doesn't say which version could be either
+  assert.ok(T.sameTrack(ibt('lagunaseca'), { meta: { track: 'WeatherTech Raceway Laguna Seca' }, trackLen: len }));
+
+  // the bookmark picks the updated version over the old one of the same name
+  const tracks = [{ id: 1, name: 'WeatherTech Raceway at Laguna Seca' }, { id: 2, name: 'WeatherTech Raceway at Laguna Seca (2026)' }];
+  const m = C.matchTrack('WeatherTech Raceway Laguna Seca', tracks, '2026');
+  assert.equal(m.best.id, 2);
+  assert.ok(m.sure);
+});

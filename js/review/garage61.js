@@ -52,6 +52,12 @@
     var norm = function (s) {
       return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     };
+    // a track name without its year or the filler words sources disagree on ("at", "de")
+    var key = function (s) {
+      return norm(s).split(' ').filter(function (w) {
+        return !/^(at|the|of|de|du|des|di|del|(19|20)\d\d)$/.test(w);
+      }).join(' ');
+    };
     var core = {
       MIN_GAP: MIN_GAP,
       MAX_SEND: MAX_SEND,
@@ -62,23 +68,28 @@
         return t.variant && norm(t.variant) !== norm(t.name) ? t.name + ' · ' + t.variant : t.name || '';
       },
       /** The best Garage 61 track for a viewer track name: { best, options }. */
-      matchTrack: function (name, tracks) {
-        var parts = String(name || '').split(/\s+·\s+/), n = norm(parts[0]), cfg = norm(parts.slice(1).join(' '));
+      matchTrack: function (name, tracks, year) {
+        var parts = String(name || '').split(/\s+·\s+/), n = key(parts[0]), cfg = norm(parts.slice(1).join(' '));
         if (!n) return { best: null, options: [], sure: false };
         var opts = tracks.filter(function (t) {
-          var tn = norm(t.name);
+          var tn = key(t.name);
           return tn === n || (tn.length > 4 && (tn.indexOf(n) >= 0 || n.indexOf(tn) >= 0));
         });
+        // a layout updated in a given year ("Laguna Seca (2026)"): keep that version when it's listed
+        var dated = year ? opts.filter(function (t) {
+          return (' ' + norm(t.name + ' ' + (t.variant || '')) + ' ').indexOf(' ' + year + ' ') >= 0;
+        }) : [];
+        if (dated.length) opts = dated;
         var score = function (t) {
           var v = norm(t.variant);
-          return (norm(t.name) === n ? 2 : 0) + (cfg && v === cfg ? 4 : cfg && v && (v.indexOf(cfg) >= 0 || cfg.indexOf(v) >= 0) ? 1 : 0) + (!cfg && (!v || v === norm(t.name)) ? 1 : 0);
+          return (key(t.name) === n ? 2 : 0) + (cfg && v === cfg ? 4 : cfg && v && (v.indexOf(cfg) >= 0 || cfg.indexOf(v) >= 0) ? 1 : 0) + (!cfg && (!v || v === norm(t.name)) ? 1 : 0);
         };
         opts.sort(function (a, b) {
           return score(b) - score(a);
         });
         var best = opts[0] || null;
         // sure enough to skip asking: the only candidate, or the name and the layout both match
-        var sure = !!best && (opts.length === 1 || (norm(best.name) === n && (cfg ? norm(best.variant) === cfg : score(best) > (opts[1] ? score(opts[1]) : -1))));
+        var sure = !!best && (opts.length === 1 || (key(best.name) === n && (cfg ? norm(best.variant) === cfg : score(best) > (opts[1] ? score(opts[1]) : -1))));
         return { best: best, options: opts, sure: sure };
       },
       matchCar: function (name, cars) {
@@ -263,7 +274,7 @@
         return typeof v === 'number' && isFinite(v) ? v : null;
       };
       ctx = { track: typeof m.track === 'string' ? m.track.slice(0, 200) : '', car: typeof m.car === 'string' ? m.car.slice(0, 200) : '',
-        lapTime: num(m.lapTime), trackTemp: num(m.trackTemp), airTemp: num(m.airTemp) };
+        year: typeof m.year === 'string' && /^\d{4}$/.test(m.year) ? m.year : '', lapTime: num(m.lapTime), trackTemp: num(m.trackTemp), airTemp: num(m.airTemp) };
       if (ctx.lapTime) quicker = Math.min(1.5, core.quickerMax(ctx.lapTime));
       render();
     }
@@ -418,7 +429,7 @@
       Promise.all(need).then(function (r) {
         cache.tracks = (r[0] && r[0].items) || [];
         cache.cars = r[1] ? r[1].items || [] : null;
-        var m = core.matchTrack(ctx.track, cache.tracks);
+        var m = core.matchTrack(ctx.track, cache.tracks, ctx.year);
         car = cache.cars ? core.matchCar(ctx.car, cache.cars) : null;
         busy = false;
         statusText = '';
@@ -778,7 +789,7 @@
       if (!m) return;
       if (m.type === 'hello') {
         if (m.v !== PROTO) return say('That bookmark is from another version of iSlopTrain. Drag the button above to your bookmarks bar again.', true);
-        win.postMessage({ type: 'ist-g61-ctx', v: PROTO, nonce, track: ctx.track || '', car: ctx.car || '', lapTime: ctx.lapTime || 0, trackTemp: ctx.trackTemp, airTemp: ctx.airTemp }, G61);
+        win.postMessage({ type: 'ist-g61-ctx', v: PROTO, nonce, track: ctx.track || '', car: ctx.car || '', year: ctx.year || '', lapTime: ctx.lapTime || 0, trackTemp: ctx.trackTemp, airTemp: ctx.airTemp }, G61);
         say('Connected to the Garage 61 tab. Pick laps there.');
       } else if (m.type === 'lap') {
         files.push(new File([m.csv], m.name, { type: 'text/csv' }));

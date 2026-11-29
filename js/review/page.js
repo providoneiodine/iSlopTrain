@@ -189,15 +189,7 @@
   /** What makes two loads the same recording: the file name and every lap time. */
   const sessionKey = (s) => s.file + '|' + s.laps.map((l) => Math.round(l.time * 1000)).join(',');
 
-  const trackName = (s) => String(s.meta.track || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  /** Same circuit and layout: the same name, or (with no name to go on) the same lap length within 3 %. */
-  function sameTrack(a, b) {
-    if (a === b) return true;
-    const na = trackName(a), nb = trackName(b);
-    const la = a.trackLen || 0, lb = b.trackLen || 0;
-    const lenOk = !(la && lb) || Math.abs(la - lb) / Math.max(la, lb) < 0.03;
-    return na && nb ? na === nb && lenOk : lenOk;
-  }
+  const sameTrack = (a, b) => IST.Telemetry.lib().sameTrack(a, b);
   const trackLabel = (s) => (s.meta.track || 'an unnamed track') + (s.trackLen ? ' (' + (s.trackLen / 1000).toFixed(2) + ' km)' : '');
 
   /** Files from another track: offer a fresh analysis with them, or leave them out. */
@@ -500,7 +492,9 @@
   /** The Garage 61 import panel; laps it brings back load like dropped files. */
   function openGarage61() {
     const s = state.sessions[0];
-    const ctx = s ? { track: s.meta.track || '', car: s.meta.car || '' } : {};
+    // the layout's year rides on iRacing's track id ("lagunaseca 2026"), for picking the updated version on Garage 61
+    const year = s && /\b(?:19|20)\d\d\b/.exec(s.meta.track + ' ' + (s.meta.trackId || ''));
+    const ctx = s ? { track: s.meta.track || '', car: s.meta.car || '', year: year ? year[0] : '' } : {};
     // the stint's best complete lap, for the bookmark's "Find similar laps"
     const best = s && state.laps.filter((x) => x.s === s && complete(x.lap)).sort((a, b) => a.lap.time - b.lap.time)[0];
     if (best) Object.assign(ctx, { lapTime: best.lap.time, trackTemp: best.lap.cond && best.lap.cond.trackTemp, airTemp: best.lap.cond && best.lap.cond.airTemp });
