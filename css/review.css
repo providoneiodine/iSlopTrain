@@ -420,6 +420,10 @@ table.grid.rv-table td:last-child, table.grid.rv-table th:last-child { padding-r
 .rv-pip-trend b { font-weight: var(--w-bold); color: var(--text2); }
 .rv-pip-trend b.bad { color: var(--rose); }
 .rv-pip-trend b.good { color: var(--mint); }
+.rv-pip-grip-head { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.rv-pip-grip-title { font-size: var(--fs-label); font-weight: var(--w-semi); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.rv-pip-grip-head .rv-pip-fold { width: 18px; height: 18px; font-size: 12px; }
+.rv-pip-grip { display: block; margin-top: 4px; max-width: 100%; }
 
 /* ----------------------------------------------------- track map (floats in the 3D view, top right) */
 .rv-map { position: absolute; right: 10px; max-width: calc(100% - 20px); }

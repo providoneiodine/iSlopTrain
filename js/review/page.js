@@ -37,7 +37,7 @@
 
   const state = {
     sessions: [], laps: [], refId: null, sel: [], errors: [], warnings: [],
-    opts: { inputs: 'all', lean: false, cars: true, exag: 1, map: true, paint: 'balance', fence: 'inputs', absTint: true, attScale: 1, motion: 1, wheels: true, passthru: true, cardGhost: true, cardArc: true, cardCue: true,
+    opts: { inputs: 'all', lean: false, cars: true, exag: 1, map: true, paint: 'balance', fence: 'inputs', absTint: true, attScale: 1, motion: 1, wheels: true, passthru: true, cardGhost: true, cardArc: true, cardCue: true, gripCard: true,
       markers: new Set(['lock', 'off', 'spin', 'kerb', 'us', 'os']) },
     lanes: { on: new Set(['speed', 'delta', 'throttle', 'brake', 'steer', 'gear']), picks: [], tyreMode: 'temp', tyreBand: 'avg', abs: true, labels: {}, folded: false },
     drawer: false,
@@ -80,7 +80,7 @@
       const o = JSON.parse(localStorage.getItem(LAYERS_KEY) || 'null');
       if (o) {
         // (Passthru became default on in v2: a choice saved before then is the old default, not a pick)
-        ['lean', 'cars', 'exag', 'map', 'paint', 'fence', 'absTint', 'attScale', 'motion', 'wheels', 'cardGhost', 'cardArc', 'cardCue'].concat(o.v >= 2 ? ['passthru'] : []).forEach((k) => o[k] != null && (state.opts[k] = o[k]));
+        ['lean', 'cars', 'exag', 'map', 'paint', 'fence', 'absTint', 'attScale', 'motion', 'wheels', 'cardGhost', 'cardArc', 'cardCue', 'gripCard'].concat(o.v >= 2 ? ['passthru'] : []).forEach((k) => o[k] != null && (state.opts[k] = o[k]));
         if (o.mapFolded != null) state.mapFolded = !!o.mapFolded;
         if (Array.isArray(o.markers)) state.opts.markers = new Set(o.markers);
       }
@@ -99,7 +99,7 @@
   function saveLayers() {
     try {
       const o = state.opts;
-      localStorage.setItem(LAYERS_KEY, JSON.stringify({ v: 2, lean: o.lean, cars: o.cars, exag: o.exag, map: o.map, paint: o.paint, fence: o.fence, absTint: o.absTint, attScale: o.attScale, motion: o.motion, wheels: o.wheels, passthru: o.passthru, cardGhost: o.cardGhost, cardArc: o.cardArc, cardCue: o.cardCue, markers: [...o.markers], mapFolded: state.mapFolded }));
+      localStorage.setItem(LAYERS_KEY, JSON.stringify({ v: 2, lean: o.lean, cars: o.cars, exag: o.exag, map: o.map, paint: o.paint, fence: o.fence, absTint: o.absTint, attScale: o.attScale, motion: o.motion, wheels: o.wheels, passthru: o.passthru, cardGhost: o.cardGhost, cardArc: o.cardArc, cardCue: o.cardCue, gripCard: o.gripCard, markers: [...o.markers], mapFolded: state.mapFolded }));
     } catch (e) {
       /* not kept */
     }
@@ -1128,6 +1128,7 @@
     el.classList.toggle('hidden', !show);
     el.innerHTML = '';
     V.pipVs = [];
+    V.pipGrip = null;
     if (!show) return;
     pipPlace();
     const folded = state.pipFolded;
@@ -1168,7 +1169,40 @@
         return R;
       });
     }
+    if (!folded) gripCard(el, [0].concat(ks));
     pipTick();
+  }
+  /** The card's grip circles, one per car, folding on their own (remembered with the Layers choices). */
+  function gripCard(el, ks) {
+    if (!IST.Review.Grip.has(V.cmp)) return;
+    const open = state.opts.gripCard !== false;
+    const toggle = () => ((state.opts.gripCard = !open), saveLayers(), pipCard());
+    el.append(h('div', { class: 'rv-pip-grip-head' },
+      h('span', { class: 'rv-pip-grip-title', title: 'Each car’s g at the cursor: dot and its last second, the stretch so far faint, the dashed ring is that car’s grip at this speed. The % is the grip used' }, 'Grip circle'),
+      h('button', { class: 'rv-pip-fold', 'aria-expanded': String(open), title: open ? 'Hide the grip circles' : 'Show the grip circles', onclick: toggle }, open ? '−' : '+')));
+    if (!open) return;
+    const cols = Math.min(ks.length, 3), w = 234, R = Math.min(w / cols / 2 - 6, 38), hgt = Math.ceil(ks.length / cols) * (2 * R + 26);
+    const canvas = h('canvas', { class: 'rv-pip-grip', role: 'img', 'aria-label': 'Grip circle per car at the cursor' });
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(hgt * dpr);
+    canvas.style.width = w + 'px';
+    canvas.style.height = hgt + 'px';
+    el.append(canvas);
+    V.pipGrip = { canvas, ks, w, h: hgt, dpr, key: null };
+  }
+  function gripTick() {
+    const G = V.pipGrip;
+    if (!G) return;
+    const j = state.cursorF >= 0 ? Math.round(state.cursorF) : -1;
+    if (j === G.key) return;
+    G.key = j;
+    const S = j >= 0 ? Vs.sectors(V.cmp) : [];
+    let from = -1;
+    S.forEach((s) => s.a <= j && (from = s.a));
+    const g = G.canvas.getContext('2d');
+    g.setTransform(G.dpr, 0, 0, G.dpr, 0, 0);
+    IST.Review.Grip.draw(g, V.cmp, G.ks, j, from, { w: G.w, h: G.h });
   }
   /** Under the toolbar, however many rows it wraps to. */
   function pipPlace() {
@@ -1178,6 +1212,7 @@
   /** The card's numbers at the cursor (at the line until there is one). */
   function pipTick() {
     if (V && V.pipVs) V.pipVs.forEach(pipRow);
+    if (V) gripTick();
   }
   function pipRow(P) {
     const at = state.cursorF >= 0, b = Vs.battle(V.cmp, P.k, at ? state.cursorF : V.cmp.n - 1);
