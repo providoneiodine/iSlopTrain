@@ -179,3 +179,28 @@ test('a Garage 61 lap of an updated layout lands on the same track as the .ibt f
   assert.equal(m.best.id, 2);
   assert.ok(m.sure);
 });
+
+test('a Garage 61 lap of Spa Grand Prix Pits lands on the same track as the .ibt of the Grand Prix layout, and not on Endurance', () => {
+  const T = IST.Telemetry.lib();
+  const spa = { lat: 50.4372, lon: 5.9714 };
+  // as the real files name it: the .ibt says "Grand Prix" with iRacing's number, Garage 61 says "Grand Prix Pits"
+  const ibt = (config, id, num) => ({ format: 'iRacing .ibt', meta: { track: 'Circuit de Spa-Francorchamps · ' + config, config, trackId: id, trackNum: num }, trackLen: 6929.3, origin: spa });
+  const g61 = (track, len) => ({ format: 'CSV', meta: { track }, trackLen: len, origin: { lat: 50.4441, lon: 5.9653 } });
+  const gp = ibt('Grand Prix', 'spa 2024 up', 523), endurance = ibt('Endurance', 'spa 2024 combined', 525);
+  const lap = g61('Circuit de Spa-Francorchamps (Grand Prix Pits)', 6931.3);
+  assert.ok(T.sameTrack(gp, lap));
+  assert.ok(!T.sameTrack(endurance, lap), 'a differently named layout of the same length stays apart');
+  assert.ok(!T.sameTrack(gp, endurance), "iRacing's track numbers tell the layouts apart");
+  assert.ok(T.sameTrack(gp, ibt('Grand Prix', 'spa 2024 up', 523)));
+  assert.ok(!T.sameTrack(gp, g61('Circuit de Spa-Francorchamps (Grand Prix Pits)', 7200)), 'a lap much longer than the layout is another layout');
+
+  // names that don't match at all still land together when the place and lap length agree, but not across circuits
+  assert.ok(T.sameTrack(gp, g61('Spa', 6925)));
+  assert.ok(!T.sameTrack(gp, Object.assign(g61('Spa', 6925), { origin: { lat: 50.33, lon: 6.94 } })));
+
+  // the bookmark picks Garage 61's Grand Prix Pits for the .ibt's Grand Prix without asking
+  const tracks = [{ id: 1, name: 'Circuit de Spa-Francorchamps', variant: 'Endurance' }, { id: 2, name: 'Circuit de Spa-Francorchamps', variant: 'Grand Prix Pits' }, { id: 3, name: 'Circuit de Spa-Francorchamps', variant: 'Classic Pits' }];
+  const m = C.matchTrack('Circuit de Spa-Francorchamps · Grand Prix', tracks, '2024');
+  assert.equal(m.best.id, 2);
+  assert.ok(m.sure);
+});

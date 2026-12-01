@@ -150,27 +150,62 @@
 
     T.norm = (s) => String(s || '').toLowerCase().replace(/\[.*?\]|\(.*?\)/g, '').replace(/[^a-z0-9]/g, '');
 
-    // a track's name as words, without the year or filler words sources disagree on ("at", "de")
+    // a name as words, without accents, years or filler words sources disagree on ("at", "de")
     const FILLER = new Set(['at', 'the', 'of', 'de', 'du', 'des', 'di', 'del']);
     const YEAR = /^(19|20)\d\d$/;
-    const trackWords = (m) => String((m && m.track) || '').toLowerCase().split(/[^a-z0-9]+/)
-      .filter((w) => w && !FILLER.has(w) && !YEAR.test(w)).join(' ');
-    // the layout's year (iRacing's "lagunaseca 2026", Garage 61's "(2026)"), or '' when none is given
-    const trackYear = (m) => {
-      const y = /\b(?:19|20)\d\d\b/.exec(((m && m.track) || '') + ' ' + ((m && m.trackId) || ''));
-      return y ? y[0] : '';
+    const words = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+      .split(/[^a-z0-9]+/).filter((w) => w && !FILLER.has(w) && !YEAR.test(w));
+    /**
+     * Where a session was driven, from whatever its source gives: circuit and layout words (an .ibt's
+     * "Name · Layout", Garage 61's "Name (Layout)"), the layout year, iRacing's track number, lap length
+     * and GPS origin.
+     */
+    T.trackIdentity = function (s) {
+      const m = (s && s.meta) || {}, full = String(m.track || '');
+      const y = /\b(?:19|20)\d\d\b/.exec(full + ' ' + (m.trackId || ''));
+      let base = full, config = m.config || '';
+      if (/\s·\s/.test(full)) [base, config] = [full.split(/\s+·\s+/)[0], config || full.split(/\s+·\s+/).slice(1).join(' ')];
+      else base = full.replace(/\(([^)]*)\)/g, (all, inner) => ((config = config || (YEAR.test(inner.trim()) ? '' : inner)), ' '));
+      return { base: words(base), config: words(config), year: y ? y[0] : '', num: +m.trackNum || 0, len: (s && s.trackLen) || 0, origin: (s && s.origin) || null, ibt: /\.ibt$/.test((s && s.format) || '') };
     };
-    /** Same circuit and layout: the same name and year, or (with no name to go on) the same lap length within 3 %. */
+    // a layout's words without the ones that only say where the pits or start are ("Grand Prix Pits")
+    const LAYOUT_NOISE = new Set(['pits', 'pit', 'circuit', 'course', 'layout', 'track']);
+    const layout = (w) => w.filter((x) => !LAYOUT_NOISE.has(x)).join(' ');
+    // one word list holds all of the other's ("spa francorchamps" in "circuit spa francorchamps")
+    const within = (a, b) => {
+      const [x, y] = a.length <= b.length ? [a, b] : [b, a];
+      return x.length > 0 && x.join('').length >= 4 && x.every((w) => y.includes(w));
+    };
+    const same = (a, b) => a.join(' ') === b.join(' ');
+    /**
+     * Same circuit and layout. iRacing's track number settles it when both have one; otherwise a clash of
+     * layout year, place or length rules it out, then the names decide (the length settling loosely named
+     * layouts), and with names that don't agree, the same GPS position and lap length does.
+     */
     T.sameTrack = function (a, b) {
       if (a === b) return true;
-      const ma = a.meta || {}, mb = b.meta || {};
-      const na = trackWords(ma), nb = trackWords(mb), ya = trackYear(ma), yb = trackYear(mb);
-      const la = a.trackLen || 0, lb = b.trackLen || 0;
-      const lenOk = !(la && lb) || Math.abs(la - lb) / Math.max(la, lb) < 0.03;
+      const A = T.trackIdentity(a), B = T.trackIdentity(b);
+      if (A.num && B.num) return A.num === B.num;
       // an .ibt always names the version, so "no year" there means the older layout; elsewhere it's just unknown
-      const known = (s, y) => !!y || /\.ibt$/.test(s.format || '');
-      if (known(a, ya) && known(b, yb) && ya !== yb) return false;
-      return na && nb ? na === nb && lenOk : lenOk;
+      if ((A.year || A.ibt) && (B.year || B.ibt) && A.year !== B.year) return false;
+      const lenOk = (tol) => !(A.len && B.len) || Math.abs(A.len - B.len) / Math.max(A.len, B.len) < tol;
+      const lenSure = A.len && B.len && lenOk(0.01);
+      const gap = A.origin && B.origin ? T.geoGap(A.origin, B.origin) : NaN;
+      if (gap > 15000 || !lenOk(0.03)) return false;
+      if (A.base.length && B.base.length && (same(A.base, B.base) || within(A.base, B.base))) {
+        if (same(A.config, B.config)) return true;
+        // a layout named on one side only, or with pit words on one side, is the same if the lengths agree
+        if (!A.config.length || !B.config.length || layout(A.config) === layout(B.config)) return lenOk(0.01);
+        return false;
+      }
+      // the names don't say (or don't agree): the same place and lap length does
+      if (gap < 15000 && lenSure) return true;
+      return !(A.base.length && B.base.length);
+    };
+    /** Metres between two { lat, lon } points. */
+    T.geoGap = function (p, q) {
+      const d = Math.PI / 180, R = 6371000;
+      return Math.hypot((p.lat - q.lat) * d * R, (p.lon - q.lon) * d * R * Math.cos(((p.lat + q.lat) / 2) * d));
     };
 
     /** Map column / channel names to canonical channels: { canonical: index }. Earlier aliases win. */

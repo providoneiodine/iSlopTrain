@@ -80,16 +80,23 @@
           return (' ' + norm(t.name + ' ' + (t.variant || '')) + ' ').indexOf(' ' + year + ' ') >= 0;
         }) : [];
         if (dated.length) opts = dated;
+        // the same layout once words about the pits are dropped ("Grand Prix" for Garage 61's "Grand Prix Pits")
+        var bare = function (v) {
+          return v.split(' ').filter(function (w) { return !/^(pits?|circuit|course|layout|track)$/.test(w); }).join(' ');
+        };
+        var fuller = function (v) {
+          return !!v && !!bare(v) && bare(v) === bare(cfg);
+        };
         var score = function (t) {
           var v = norm(t.variant);
-          return (key(t.name) === n ? 2 : 0) + (cfg && v === cfg ? 4 : cfg && v && (v.indexOf(cfg) >= 0 || cfg.indexOf(v) >= 0) ? 1 : 0) + (!cfg && (!v || v === norm(t.name)) ? 1 : 0);
+          return (key(t.name) === n ? 2 : 0) + (cfg && v === cfg ? 4 : cfg && fuller(v) ? 3 : cfg && v && (v.indexOf(cfg) >= 0 || cfg.indexOf(v) >= 0) ? 1 : 0) + (!cfg && (!v || v === norm(t.name)) ? 1 : 0);
         };
         opts.sort(function (a, b) {
           return score(b) - score(a);
         });
         var best = opts[0] || null;
         // sure enough to skip asking: the only candidate, or the name and the layout both match
-        var sure = !!best && (opts.length === 1 || (key(best.name) === n && (cfg ? norm(best.variant) === cfg : score(best) > (opts[1] ? score(opts[1]) : -1))));
+        var sure = !!best && (opts.length === 1 || (key(best.name) === n && (cfg && norm(best.variant) === cfg || score(best) > (opts[1] ? score(opts[1]) : -1) && (!cfg || fuller(norm(best.variant))))));
         return { best: best, options: opts, sure: sure };
       },
       matchCar: function (name, cars) {
